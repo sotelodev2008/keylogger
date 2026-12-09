@@ -1,7 +1,7 @@
 use rdev::{listen, Event, EventType}; // Listen escucha el hardware, Event contiene los datos de lo que sucede
 use std::io::Write; // Permite usar las funciones para escribir en archivos
-use std::fs::{File, OpenOptions}; // File gestiona archivos y OpenOptions las opciones a la hora de abrirlos
-use axum::{routing::get, Router}; // Router se encarga de dirigir correctamente las peticiones y get solo acepta peticiones de tipo GET
+use std::fs::{self, File, OpenOptions}; // File gestiona archivos y OpenOptions las opciones a la hora de abrirlos
+use axum::{http::{header, StatusCode}, routing::get, Router}; // Status code le dice al navegador que todo ha ido bien y header indica al navegador como interpretar el servidor, Router se encarga de dirigir correctamente las peticiones y get solo acepta peticiones de tipo GET
 use std::net::SocketAddr; // Permite usar sockets
 use std::sync::{LazyLock, Mutex}; // LazyLock retrasa la creación de una variable hasta que se use una vez, Mutex permite crear variables seguras
 
@@ -12,7 +12,16 @@ static FILE: LazyLock<Mutex<File>> = LazyLock::new(|| { // Creo una función lam
       append dice si se borra todo el archivo en cada escritura, o se escribe al final
       open requiere una dirección para abrir o crear el archivo
       expect muestra un texto en caso de error*/
-    Mutex::new(file_options) // Envuelve el resultado en Mutex para que el escribir de manera segura
+    let metadata = file_options.metadata().expect("El archivo no existe").len(); // Guardo el tamaño del archivo en bytes
+    if metadata >= 5242880 { // Compruebo si es mayor o igual a 5 MB
+        drop(file_options); // Borro la variable para evitar problemas
+        fs::remove_file(FILE_NAME).expect("Ha fallado la eliminación"); // Borro el archivo
+        let file_options = OpenOptions::new().create(true).append(true).open(FILE_NAME).expect("Fallo"); // Creo el archivo de nuevo
+        Mutex::new(file_options)
+    }
+    else {
+        Mutex::new(file_options) // Envuelve el resultado en Mutex para que el escribir de manera segura
+    }
 });
 
 #[tokio::main] // Atributo que hace que tu función main sea asíncrona, configurando el motor tokio de fondo
@@ -50,5 +59,5 @@ async fn serve_file() -> impl axum::response::IntoResponse { // Devuelve la web
     // Usando el sistema de archivos de tokio lee todo el archivo y lo convierte a string, el unwrap or else atrapa el error en una función lambda mostrando un texto de error
     let contenido = tokio::fs::read_to_string(FILE_NAME).await.unwrap_or_else(|_| "El archivo está vacío o aún no se ha creado localmente.".to_string());
     
-    axum::response::Html(contenido) // Devolvemos el contenido como texto plano en formato HTML
+    (StatusCode::OK, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], contenido,)
 }

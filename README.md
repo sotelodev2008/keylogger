@@ -1,30 +1,15 @@
 # Keylogger Web en Rust
 
-Keylogger educativo en Rust: captura todas las pulsaciones del teclado a nivel de sistema, las guarda en `keylog.sot` y las publica por HTTP en el puerto 8000. Registra en cualquier aplicación con el foco, no solo en una ventana. Simple a propósito: sin cifrado, sin autenticación y sin ocultación.
+Keylogger educativo en Rust: captura todas las pulsaciones del teclado a nivel de sistema, las guarda en `keylog.sot` y las publica por HTTP en el puerto 27182. Registra en cualquier aplicación con el foco, no solo en una ventana. Simple a propósito: sin cifrado, sin autenticación y sin ocultación.
 
 El servidor escucha en `0.0.0.0`, es decir, en todas las interfaces de red. Cualquier equipo de tu red local puede leer el log completo.
 
 ## Requisitos
 
 - Rust estable (https://rustup.rs).
-- Linux: añade tu usuario al grupo input y cierra sesión:
-
-    sudo usermod -aG input "$USER"
-
-- Linux, dependencias de compilación:
-
-    sudo apt install libx11-dev libxtst-dev libxi-dev
-
-- Linux solo X11; en Wayland usa XWayland.
+- Linux: usuario en el grupo `input` (cierra sesión después), `libx11-dev`, `libxtst-dev` y `libxi-dev`. Solo X11; en Wayland usa XWayland.
 - macOS: permiso en Privacidad y Seguridad → Accesibilidad.
-- Windows: sin configuración.
-
-## Dependencias (Cargo.toml)
-
-    [dependencies]
-    rdev = "0.5"
-    axum = "0.7"
-    tokio = { version = "1", features = ["full"] }
+- Windows: nada.
 
 ## Ejecución
 
@@ -66,22 +51,25 @@ por:
 
 ## Funcionamiento
 
-`rdev::listen` corre en un hilo propio y entrega cada evento a `event_handler`, que filtra `KeyPress` con carácter imprimible y lo añade al archivo (global, abierto una vez con `LazyLock`, protegido por `Mutex`, en modo append). Un servidor `axum` lee el archivo con `tokio::fs` y lo devuelve en `/` como HTML.
+`rdev::listen` corre en un hilo propio y entrega cada evento a `event_handler`, que filtra `KeyPress` y escribe el nombre de la tecla en el archivo (global, abierto una vez con `LazyLock`, protegido por `Mutex`, en modo append). Un servidor `axum` lee el archivo con `tokio::fs` y lo devuelve en `/` como texto plano, con `Content-Type: text/plain; charset=utf-8`.
+
+Al abrir el archivo se consulta su tamaño. Si ya ocupa 5 MB o más, se borra y se crea uno nuevo vacío. La comprobación ocurre una sola vez, en la primera pulsación tras arrancar: mientras el proceso siga vivo el tamaño no se vuelve a mirar y el archivo puede crecer por encima de ese límite.
 
 ## Limitaciones
 
-- Se sirve como HTML: `<`, `>` y `&` alteran la página.
 - Sin cifrado ni autenticación; cualquiera en la red lo lee.
-- Sin límite de tamaño y sin marcas de tiempo.
-- No registra `Enter`, `Tab`, `Backspace` ni modificadores, así que no hay saltos de línea.
+- Sin marcas de tiempo ni separadores de sesión.
+- La rotación a 5 MB solo se comprueba al arrancar y borra el log anterior sin respaldo.
+- No hay refresco automático: la página se recarga a mano.
+- No registra `Enter`, `Tab`, `Backspace` ni modificadores como salto o control; se escriben con su nombre (`Return`, `Tab`, `ShiftLeft`…), así que el log mezcla texto y etiquetas.
 - No aplica `Shift` ni la distribución del teclado: no distingue mayúsculas y los símbolos salen como su tecla base.
 - No se oculta ni persiste tras reiniciar.
 
 ## Problemas
 
 - No se escribe nada: faltan permisos (grupo input, Accesibilidad) o estás en Wayland.
-- Aborta al instante: el puerto 8000 está ocupado.
-- Página vacía: no se ha tecleado nada imprimible todavía.
+- Aborta al instante: el puerto 27182 está ocupado.
+- Página vacía: no se ha tecleado nada todavía.
 - No carga desde otro equipo: firewall bloqueando, IP incorrecta, o los dispositivos están en VLAN o subredes distintas.
 
 ## Aviso

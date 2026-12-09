@@ -15,6 +15,8 @@ Este repositorio es un keylogger: por definición, su función es interceptar y 
 - Captura global de teclado, independiente de la ventana con el foco.
 - Persistencia en un archivo local dentro del directorio de trabajo.
 - Servicio HTTP en el puerto 27182 sobre todas las interfaces.
+- Entrega como `text/plain; charset=utf-8`: el texto tecleado nunca se interpreta como HTML, así que no hay inyección de marcado ni de scripts.
+- Descarte del log al alcanzar 5 MB, comprobado una vez en la primera pulsación tras arrancar.
 
 **Qué no cubre**
 
@@ -24,7 +26,8 @@ Este repositorio es un keylogger: por definición, su función es interceptar y 
 - Control de acceso por origen.
 - Ocultación del proceso.
 - Persistencia tras reinicio.
-- Rotación o purga de datos.
+- Rotación no destructiva: al descartar el archivo se borra el anterior y no se conserva copia.
+- Rotación durante la ejecución: el umbral solo se mira al arrancar.
 - Integridad del log (sin firmas ni detección de manipulación).
 
 ## Superficie expuesta
@@ -47,8 +50,9 @@ Mientras el proceso está vivo, se captura **todo** lo que se teclee, con indepe
 - URLs, búsquedas y parámetros de formulario.
 - Correos, mensajes y texto de documentos.
 - Nombres de usuario y cualquier identificador tecleado.
+- El nombre de cada tecla no imprimible (`Return`, `Tab`, `ShiftLeft`, `CapsLock`…), mezclado con el texto.
 
-Todo queda en `keylog.sot` como texto plano concatenado, sin marcas de tiempo ni separadores de sesión. No se puede saber qué se escribió ni cuándo, solo en qué orden.
+Todo queda en `keylog.sot` como texto plano concatenado, sin marcas de tiempo ni separadores de sesión. No se puede saber qué se escribió ni cuándo, solo en qué orden. Las teclas no imprimibles se guardan con su nombre, de modo que el archivo intercala contenido real y etiquetas.
 
 ## Debilidades conocidas
 
@@ -62,10 +66,14 @@ Decisiones de diseño del proyecto, documentadas para que nadie asuma garantías
 
 **Escucha en todas las interfaces.** El puerto queda abierto de serie. En una red no confiable es el error de configuración más habitual.
 
-**Sin límite de crecimiento.** `keylog.sot` crece indefinidamente y nunca se purga. Un log antiguo en disco es un log que sigue filtrando credenciales caducadas.
+**Rotación destructiva y tardía.** El umbral de 5 MB se comprueba una única vez, en la primera pulsación tras arrancar, y al superarlo se ejecuta `remove_file` sobre `keylog.sot`: el contenido anterior se pierde sin respaldo. Si el proceso sigue vivo, el archivo vuelve a crecer por encima de los 5 MB y no se vuelve a rotar hasta el siguiente arranque. Un log antiguo en disco es un log que sigue filtrando credenciales caducadas.
 
-**Sin límite de peticiones.** Cada `GET` carga el archivo completo en memoria; peticiones repetidas consumen CPU y ancho de banda.
+**Sin límite de peticiones.** Cada `GET` carga el archivo completo en memoria; peticiones repetidas consumen CPU y ancho de banda. El tamaño no está acotado en caliente, así que el coste por petición crece con el tiempo de ejecución.
 
-**Captura incompleta.** `Enter`, `Tab`, `Backspace` y modificadores no se registran, y `Shift` no se aplica. La reconstrucción del texto original es ambigua.
+**Sin caché controlada.** No se envía `Cache-Control`, de modo que el navegador puede conservar una copia del log en su caché en disco y seguir mostrándola después de que el archivo se haya rotado.
+
+**Estado siempre 200.** La ruta devuelve `200 OK` aunque el archivo no exista, con un mensaje de error como cuerpo. Un cliente no distingue "log vacío" de "log inexistente" por el código de estado.
+
+**Captura incompleta.** `Enter`, `Tab`, `Backspace` y modificadores se registran como su nombre en lugar de como salto de línea, tabulación o control, y `Shift` no se aplica, así que mayúsculas y símbolos salen como su tecla base. La reconstrucción del texto original es ambigua.
 
 **Sin ocultación.** El proceso es visible en el listado de tareas y muere con la sesión.
